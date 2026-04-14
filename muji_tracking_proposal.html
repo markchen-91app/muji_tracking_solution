@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MUJI 跨網域追蹤方案提案</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "DM Sans", "Noto Sans TC", sans-serif;
+    background: #f5f4f1;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px;
+  }
+  #root { width: 100%; max-width: 960px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+const e = React.createElement;
+const { useState } = React;
+
+const SECTIONS = [
+  { id: "current", label: "\u73fe\u6cc1", badge: "\u75db\u9ede", badgeColor: "amber" },
+  { id: "planA", label: "\u65b9\u6848 A", badge: "\u63d0\u6848", badgeColor: "blue", subtitle: "\u524d\u7aef Unique ID \u8de8\u57df\u6bd4\u5c0d" },
+  { id: "planB", label: "\u65b9\u6848 B", badge: "\u63d0\u6848", badgeColor: "green", subtitle: "Server \u7aef\u6703\u54e1\u4e8b\u4ef6\u6bd4\u5c0d" },
+];
+
+const badgeStyles = {
+  amber: { background: "#FFF3CD", color: "#856404" },
+  blue: { background: "#D6EAFF", color: "#0C447C" },
+  green: { background: "#D4EDDA", color: "#155724" },
+};
+
+const colors = {
+  purple: { bg: "#EEEDFE", border: "#AFA9EC", title: "#3C3489", sub: "#534AB7" },
+  red: { bg: "#FCEBEB", border: "#F09595", title: "#791F1F", sub: "#A32D2D" },
+  teal: { bg: "#E1F5EE", border: "#5DCAA5", title: "#085041", sub: "#0F6E56" },
+  blue: { bg: "#E6F1FB", border: "#85B7EB", title: "#0C447C", sub: "#185FA5" },
+  gray: { bg: "#F1EFE8", border: "#B4B2A9", title: "#444441", sub: "#5F5E5A" },
+  green: { bg: "#EAF3DE", border: "#97C459", title: "#27500A", sub: "#3B6D11" },
+};
+
+function Box({ x, y, w, h, title, sub, sub2, scheme, rx }) {
+  const c = colors[scheme];
+  const lines = [title, sub, sub2].filter(Boolean);
+  const lineH = 18;
+  const totalH = lines.length * lineH;
+  const startY = y + (h - totalH) / 2 + 9;
+  return e("g", null,
+    e("rect", { x, y, width: w, height: h, rx: rx || 8, fill: c.bg, stroke: c.border, strokeWidth: 1 }),
+    ...lines.map((text, i) =>
+      e("text", {
+        key: i, x: x + w / 2, y: startY + i * lineH,
+        textAnchor: "middle", dominantBaseline: "central",
+        fontSize: i === 0 ? 14 : 12, fontWeight: i === 0 ? 600 : 400,
+        fill: i === 0 ? c.title : c.sub,
+        fontFamily: '"DM Sans", "Noto Sans TC", sans-serif'
+      }, text)
+    )
+  );
+}
+
+function Arrow({ x1, y1, x2, y2, label, dashed, color }) {
+  return e("g", null,
+    label && e("text", {
+      x: (x1 + x2) / 2, y: y1 - 8, textAnchor: "middle",
+      fontSize: 11, fill: "#999", fontFamily: '"DM Sans", "Noto Sans TC", sans-serif'
+    }, label),
+    e("line", {
+      x1, y1, x2: x2 - 8, y2,
+      stroke: color || "#B4B2A9", strokeWidth: 1.5,
+      strokeDasharray: dashed ? "5 3" : "none",
+      markerEnd: "url(#arr)"
+    })
+  );
+}
+
+function DashedAnnotation({ x, y, w, h, lines, color }) {
+  color = color || "#E24B4A";
+  return e("g", null,
+    e("rect", { x, y, width: w, height: h, rx: 6, fill: "none", stroke: color, strokeWidth: 1, strokeDasharray: "5 3" }),
+    ...lines.map((t, i) =>
+      e("text", {
+        key: i, x: x + w / 2, y: y + 18 + i * 16,
+        textAnchor: "middle", fontSize: 11, fill: color,
+        fontWeight: i === 0 ? 600 : 400,
+        fontFamily: '"DM Sans", "Noto Sans TC", sans-serif'
+      }, t)
+    )
+  );
+}
+
+function Note({ x, y, w, text }) {
+  return e("g", null,
+    e("rect", { x, y, width: w, height: 32, rx: 6, fill: "#F8F7F5", stroke: "#E0DED8", strokeWidth: 0.5 }),
+    e("text", { x: x + 14, y: y + 20, fontSize: 11, fill: "#777", fontFamily: '"DM Sans", "Noto Sans TC", sans-serif' }, text)
+  );
+}
+
+function MarkerDef() {
+  return e("defs", null,
+    e("marker", { id: "arr", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" },
+      e("path", { d: "M2 1L8 5L2 9", fill: "none", stroke: "context-stroke", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })
+    )
+  );
+}
+
+function CurrentDiagram({ anim }) {
+  return e("svg", { viewBox: "0 0 880 220", style: { width: "100%", opacity: anim ? 1 : 0, transition: "opacity 0.4s" } },
+    e(MarkerDef),
+    e(Box, { x: 20, y: 24, w: 120, h: 48, title: "\u79c1\u57df\u89f8\u9ede", scheme: "purple" }),
+    e("text", { x: 80, y: 90, textAnchor: "middle", fontSize: 10, fill: "#999", fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "SMS / LINE / Email / AppPush"),
+    e(Arrow, { x1: 140, y1: 48, x2: 210, y2: 48, label: "\u9ede\u64ca\u9023\u7d50" }),
+    e(Box, { x: 210, y: 16, w: 150, h: 64, title: "muji.tw", sub: "\u274c \u7121\u8ffd\u8e64\u78bc", scheme: "red" }),
+    e(Arrow, { x1: 360, y1: 48, x2: 420, y2: 48, label: "\u8f49\u5c0e" }),
+    e(Box, { x: 420, y: 16, w: 160, h: 64, title: "shop.muji.tw", sub: "\u2713 \u5df2\u6709\u8ffd\u8e64\u78bc", scheme: "teal" }),
+    e(Arrow, { x1: 580, y1: 48, x2: 640, y2: 48 }),
+    e(Box, { x: 640, y: 22, w: 120, h: 52, title: "MKT Cloud", sub: "\u5831\u8868", scheme: "gray" }),
+    e("line", { x1: 210, y1: 90, x2: 360, y2: 90, stroke: "#E24B4A", strokeWidth: 2.5, strokeDasharray: "8 5" }),
+    e(DashedAnnotation, { x: 225, y: 105, w: 120, h: 44, lines: ["\u8ffd\u8e64\u65b7\u88c2\u5340\u9593", "\u7121\u6cd5\u8fa8\u8b58\u7528\u6236"] }),
+    e(DashedAnnotation, { x: 640, y: 105, w: 120, h: 44, lines: ["\u5831\u8868\u7f3a\u53e3", "\u50c5 shop \u7ad9\u6578\u64da"] }),
+    e(Note, { x: 20, y: 170, w: 740, text: "\u554f\u984c\uff1amuji.tw \u7121\u8ffd\u8e64\u78bc\uff0cMKT Cloud \u7121\u6cd5\u4e32\u9023\u5169\u7ad9\u8a2a\u554f\u70ba\u540c\u4e00\u4eba\u7684\u5b8c\u6574\u65c5\u7a0b\u3002" })
+  );
+}
+
+function PlanADiagram({ anim }) {
+  return e("svg", { viewBox: "0 0 880 240", style: { width: "100%", opacity: anim ? 1 : 0, transition: "opacity 0.4s" } },
+    e(MarkerDef),
+    e(Box, { x: 20, y: 24, w: 110, h: 48, title: "\u79c1\u57df\u89f8\u9ede", scheme: "purple" }),
+    e(Arrow, { x1: 130, y1: 48, x2: 195, y2: 48 }),
+    e(Box, { x: 195, y: 10, w: 155, h: 76, title: "muji.tw", sub: "\u2713 \u65b0\u57cb\u8ffd\u8e64\u78bc", sub2: "\u7522\u751f unique_id", scheme: "blue" }),
+    e(Arrow, { x1: 350, y1: 48, x2: 415, y2: 48, label: "\u5e36 ID \u8f49\u5c0e" }),
+    e(Box, { x: 415, y: 10, w: 165, h: 76, title: "shop.muji.tw", sub: "\u2713 \u8ffd\u8e64\u78bc", sub2: "\u63a5\u6536 unique_id", scheme: "teal" }),
+    e(Arrow, { x1: 580, y1: 48, x2: 645, y2: 48 }),
+    e(Box, { x: 645, y: 22, w: 120, h: 52, title: "MKT Cloud", sub: "\u5831\u8868", scheme: "gray" }),
+    e("line", { x1: 272, y1: 86, x2: 272, y2: 118, stroke: "#85B7EB", strokeWidth: 1, strokeDasharray: "4 3", markerEnd: "url(#arr)" }),
+    e("line", { x1: 497, y1: 86, x2: 497, y2: 118, stroke: "#85B7EB", strokeWidth: 1, strokeDasharray: "4 3", markerEnd: "url(#arr)" }),
+    e("rect", { x: 195, y: 120, width: 385, height: 46, rx: 8, fill: "#E6F1FB", stroke: "#85B7EB", strokeWidth: 1 }),
+    e("text", { x: 387, y: 139, textAnchor: "middle", fontSize: 13, fill: "#0C447C", fontWeight: 600, fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "\u524d\u7aef\u8de8\u57df\u6bd4\u5c0d"),
+    e("text", { x: 387, y: 157, textAnchor: "middle", fontSize: 11, fill: "#185FA5", fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "device_id / cookie_id / \u5176\u4ed6 unique_id \u2192 \u8fa8\u8b58\u540c\u4e00\u7528\u6236"),
+    e(Note, { x: 20, y: 190, w: 745, text: "\u505a\u6cd5\uff1amuji.tw \u65b0\u57cb\u8ffd\u8e64\u78bc\u7522\u751f unique_id\uff0c\u8f49\u5c0e\u6642\u5e36\u5165 shop.muji.tw\uff0c\u524d\u7aef\u6bd4\u5c0d\u78ba\u8a8d\u70ba\u540c\u4e00\u4eba\u3002" })
+  );
+}
+
+function PlanBDiagram({ anim }) {
+  return e("svg", { viewBox: "0 0 880 270", style: { width: "100%", opacity: anim ? 1 : 0, transition: "opacity 0.4s" } },
+    e(MarkerDef),
+    e(Box, { x: 20, y: 24, w: 110, h: 48, title: "\u79c1\u57df\u89f8\u9ede", scheme: "purple" }),
+    e(Arrow, { x1: 130, y1: 48, x2: 195, y2: 48 }),
+    e(Box, { x: 195, y: 16, w: 155, h: 64, title: "muji.tw", sub: "\u2713 \u65b0\u57cb\u8ffd\u8e64\u78bc", scheme: "blue" }),
+    e(Arrow, { x1: 350, y1: 48, x2: 415, y2: 48 }),
+    e(Box, { x: 415, y: 16, w: 165, h: 64, title: "shop.muji.tw", sub: "\u2713 \u8ffd\u8e64\u78bc", scheme: "teal" }),
+    e("text", { x: 272, y: 100, textAnchor: "middle", fontSize: 10, fill: "#999", fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "Server"),
+    e(Box, { x: 210, y: 108, w: 125, h: 40, title: "\u767c\u9001\u6703\u54e1\u4e8b\u4ef6", scheme: "blue" }),
+    e("text", { x: 497, y: 100, textAnchor: "middle", fontSize: 10, fill: "#999", fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "Server"),
+    e(Box, { x: 435, y: 108, w: 125, h: 40, title: "\u767c\u9001\u6703\u54e1\u4e8b\u4ef6", scheme: "teal" }),
+    e("line", { x1: 272, y1: 148, x2: 272, y2: 175, stroke: "#85B7EB", strokeWidth: 1, strokeDasharray: "4 3", markerEnd: "url(#arr)" }),
+    e("line", { x1: 497, y1: 148, x2: 497, y2: 175, stroke: "#5DCAA5", strokeWidth: 1, strokeDasharray: "4 3", markerEnd: "url(#arr)" }),
+    e("rect", { x: 195, y: 177, width: 385, height: 46, rx: 8, fill: "#EAF3DE", stroke: "#97C459", strokeWidth: 1 }),
+    e("text", { x: 387, y: 196, textAnchor: "middle", fontSize: 13, fill: "#27500A", fontWeight: 600, fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "MKT Cloud \u6703\u54e1\u4e8b\u4ef6\u6bd4\u5c0d"),
+    e("text", { x: 387, y: 214, textAnchor: "middle", fontSize: 11, fill: "#3B6D11", fontFamily: '"DM Sans","Noto Sans TC",sans-serif' }, "member_id \u5339\u914d \u2192 \u78ba\u8a8d\u540c\u4e00\u6703\u54e1\uff0c\u5b8c\u6574\u8ffd\u8e64\u65c5\u7a0b"),
+    e(Arrow, { x1: 580, y1: 200, x2: 645, y2: 200 }),
+    e(Box, { x: 645, y: 177, w: 120, h: 46, title: "MKT Cloud", sub: "\u5831\u8868", scheme: "gray" }),
+    e(Note, { x: 20, y: 240, w: 745, text: "\u505a\u6cd5\uff1a\u5169\u7ad9 Server \u5404\u81ea\u767c\u9001\u542b member_id \u7684\u6703\u54e1\u4e8b\u4ef6\u5230 MKT Cloud\uff0c\u5f8c\u7aef\u6bd4\u5c0d\u5373\u8fa8\u8b58\u540c\u4e00\u4eba\u3002" })
+  );
+}
+
+const DIAGRAMS = { current: CurrentDiagram, planA: PlanADiagram, planB: PlanBDiagram };
+
+function App() {
+  const [active, setActive] = useState("current");
+  const [anim, setAnim] = useState(true);
+
+  function switchTo(id) {
+    if (id === active) return;
+    setAnim(false);
+    setTimeout(function() { setActive(id); setAnim(true); }, 180);
+  }
+
+  const Diagram = DIAGRAMS[active];
+  const section = SECTIONS.find(function(s) { return s.id === active; });
+
+  return e("div", { style: { background: "#fff", borderRadius: 16, padding: "32px 28px", boxShadow: "0 1px 3px rgba(0,0,0,0.06)" } },
+    // Title
+    e("h1", { style: { fontSize: 22, fontWeight: 600, color: "#1a1a1a", margin: 0, lineHeight: 1.4 } }, "MUJI \u8de8\u7db2\u57df\u8ffd\u8e64\u65b9\u6848\u63d0\u6848"),
+    e("p", { style: { fontSize: 13, color: "#999", margin: "4px 0 28px" } }, "\u79c1\u57df\u89f8\u9ede \u2192 muji.tw \u2192 shop.muji.tw \u2192 MKT Cloud \u5831\u8868"),
+
+    // Tabs
+    e("div", { style: { display: "flex", gap: 6, marginBottom: 24, flexWrap: "wrap" } },
+      SECTIONS.map(function(s) {
+        var isActive = active === s.id;
+        return e("button", {
+          key: s.id,
+          onClick: function() { switchTo(s.id); },
+          style: {
+            padding: "8px 18px", border: isActive ? "1.5px solid #333" : "1px solid #ddd",
+            borderRadius: 20, background: isActive ? "#1a1a1a" : "#fff",
+            color: isActive ? "#fff" : "#555", fontSize: 13,
+            fontWeight: isActive ? 600 : 400, cursor: "pointer",
+            transition: "all 0.2s", fontFamily: "inherit",
+            display: "flex", alignItems: "center", gap: 8
+          }
+        },
+          s.label,
+          s.subtitle && e("span", { style: { fontSize: 11, opacity: 0.7 } }, "\u00b7 " + s.subtitle)
+        );
+      })
+    ),
+
+    // Section badge
+    e("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 12 } },
+      e("span", { style: { fontSize: 15, fontWeight: 600, color: "#333" } }, section.label),
+      e("span", { style: Object.assign({}, badgeStyles[section.badgeColor], { fontSize: 11, fontWeight: 600, padding: "2px 10px", borderRadius: 4 }) }, section.badge),
+      section.subtitle && e("span", { style: { fontSize: 13, color: "#888" } }, section.subtitle)
+    ),
+
+    // Diagram card
+    e("div", { style: { background: "#FAFAFA", border: "1px solid #ECECEC", borderRadius: 12, padding: "20px 16px 12px", minHeight: 200 } },
+      e(Diagram, { anim: anim })
+    ),
+
+    // Summary cards
+    e("div", { style: { marginTop: 28, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } },
+      e("div", {
+        onClick: function() { switchTo("planA"); },
+        style: { background: "#E6F1FB", border: "1px solid #B5D4F4", borderRadius: 10, padding: "14px 16px", cursor: "pointer", transition: "transform 0.15s" }
+      },
+        e("div", { style: { fontSize: 13, fontWeight: 600, color: "#0C447C", marginBottom: 4 } }, "\u65b9\u6848 A\uff1a\u524d\u7aef\u6bd4\u5c0d"),
+        e("div", { style: { fontSize: 11, color: "#185FA5", lineHeight: 1.6 } }, "\u900f\u904e unique_id\uff08device_id / cookie\uff09\u8de8\u57df\u5e36\u5165\u6bd4\u5c0d\uff0c\u5be6\u4f5c\u76f8\u5c0d\u7c21\u55ae\u4f46\u53d7\u700f\u89bd\u5668\u9650\u5236")
+      ),
+      e("div", {
+        onClick: function() { switchTo("planB"); },
+        style: { background: "#EAF3DE", border: "1px solid #C0DD97", borderRadius: 10, padding: "14px 16px", cursor: "pointer", transition: "transform 0.15s" }
+      },
+        e("div", { style: { fontSize: 13, fontWeight: 600, color: "#27500A", marginBottom: 4 } }, "\u65b9\u6848 B\uff1aServer \u7aef\u6bd4\u5c0d"),
+        e("div", { style: { fontSize: 11, color: "#3B6D11", lineHeight: 1.6 } }, "\u5169\u7ad9 Server \u5404\u81ea\u767c\u9001\u6703\u54e1\u4e8b\u4ef6\uff0c\u7528 member_id \u5f8c\u7aef\u6bd4\u5c0d\uff0c\u7a69\u5b9a\u6027\u9ad8\u4f46\u9700\u96d9\u65b9\u914d\u5408\u958b\u767c")
+      )
+    ),
+
+    e("div", { style: { marginTop: 16, fontSize: 11, color: "#bbb", textAlign: "center" } },
+      "\u5169\u500b\u65b9\u6848\u7684\u5171\u540c\u524d\u63d0\uff1a\u9700\u5728 muji.tw \u65b0\u57cb\u8a2d MKT Cloud \u8ffd\u8e64\u78bc"
+    )
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(e(App));
+</script>
+</body>
+</html>
